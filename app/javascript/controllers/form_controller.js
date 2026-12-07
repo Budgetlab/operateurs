@@ -304,7 +304,7 @@ export default class extends Controller {
     }
 
     ChangeOperateur(){
-        const operateurRadios = Array.from(this.element.querySelectorAll('[id^="radio-operateurn"]'));
+        const operateurRadios = Array.from(this.element.querySelectorAll('[data-operateur-annee]'));
         const mission = document.getElementById("mission");
         const programme = document.getElementById("programme");
         const btn_rattachement= document.getElementById("BtnRattachement");
@@ -319,7 +319,18 @@ export default class extends Controller {
         this.changeField(is_checked,mission);
         this.changeDropdown(is_checked, btn_rattachement, checkedFields)
         this.checkBox();
+        operateurRadios.forEach(radio => this.changeBudgetVert(radio));
 
+    }
+    // « Soumis au budget vert » n'est saisissable que si l'organisme est opérateur cette année-là
+    changeBudgetVert(operateurRadio){
+        const annee = operateurRadio.dataset.operateurAnnee;
+        const fieldset = document.getElementById(`fieldset-budget-vert-${annee}`);
+        if (fieldset == null) { return; }
+        fieldset.disabled = !operateurRadio.checked;
+        if (!operateurRadio.checked) {
+            document.getElementById(`radio-budget-vert-${annee}`).checked = true;
+        }
     }
     ChangeCategorie(){
         const presence_categorie = this.element.querySelector('#radio-presence-1').checked;

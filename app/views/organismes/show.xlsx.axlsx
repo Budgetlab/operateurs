@@ -1,43 +1,131 @@
 wb = xlsx_package.workbook
 s = wb.styles
-calibri = s.add_style font_name: 'Calibri', sz: 13
-header = s.add_style b: true, border: { style: :thick, color: '000000', edges: [:bottom] }, font_name: 'Calibri', sz: 13
-date_n2 = Date.today.year-2
-date_n3 = Date.today.year-3
-headers = ["Nom", "Acronyme", "État", "Date création", "Siren", "Famille", "Nature juridique", "Date prévisionnelle dissolution", "Date dissolution", "Effet dissolution", "Organismes rattachement", "Bureau rattachement", "Textes institutifs", "Commentaire", "Opérateur #{Date.today.year+1}", "Opérateur #{Date.today.year}", "Opérateur #{Date.today.year-1}", "Opérateur #{Date.today.year-2}", "Appartenance catégorie opérateurs", "Nom catégorie", "Mission", "Programme chef file", "Autres Programmes financeurs", "GBCP Titre I", "Agent comptable", "Champ application GBCP", "GBCP Titre III", "Comptabilité budgétaire", "Présence contrôle", "Contrôleur Référent OPERA", "Nature contrôle", "Référence texte soumission contrôle", "Autorité contrôle", "Texte réglementaire désignation autorité contrôle", "Référence arrêté contrôle", "Document contrôle", "Date signature document", "Référence arrêté nomination commissaire gouvernement", "Tutelle financière MCP", "Délégation approbation BI/BR/CF", "Autorité chargée approbation BI/BR/CF", "Ministère tutelle", "Ministères co-tutelle", "Admin DB", "Fonction Admin", "Présence DB préCA", "Présence Controleur préCA", "Présence Controleur CA", "Comité Audit Risques", "APU", "Arrêté Interdiction emprunt ODAC", "CIASSP #{Date.today.year}", "CIASSP #{Date.today.year-1}", "ODAL #{date_n2}", "ODAL #{date_n3}", "ODAC #{date_n2}", "ODAC #{date_n3}", "Taux cadrage #{Date.today.year}", "Taux cadrage #{Date.today.year - 1}"]
+section_style = s.add_style b: true, font_name: 'Calibri', sz: 13, bg_color: 'E8EDFF',
+                            border: { style: :thick, color: '000000', edges: [:bottom] }
+libelle_style = s.add_style b: true, font_name: 'Calibri', sz: 12, bg_color: 'F6F6F6',
+                            alignment: { vertical: :top, wrap_text: true }
+valeur_style = s.add_style font_name: 'Calibri', sz: 12, alignment: { horizontal: :left, vertical: :top, wrap_text: true }
+date_n2 = Date.today.year - 2
+date_n3 = Date.today.year - 3
+annees_operateur = Operateur.annees_saisissables
+annees_budget_vert = annees_operateur.select { |annee| OperateurAnnee.budget_vert_applicable?(annee) }
+liste = ->(valeurs) { valeurs.is_a?(Array) ? valeurs.join(', ') : valeurs }
 
-sheet_col = Array.new(59, 13)
-wb.add_worksheet(name: "Périmètre") do |sheet|
-    sheet.add_row headers, style: header
+# Informations générales
+date_dissolution = @organisme.etat == "Inactif" ? format_boolean(format_date(@organisme.date_dissolution)) : "N/A"
+effet_dissolution = @organisme.etat == "Inactif" ? format_boolean(@organisme.effet_dissolution) : "N/A"
+organisms_rattachement = if @organisme.etat != "Inactif" || @organisme.effet_dissolution == "Suppression"
+                           "N/A"
+                         elsif ["Rattachement", "Création"].include?(@organisme.effet_dissolution)
+                           @organisme.organisme_rattachements.map { |orga| orga.organisme_destination.nom }.presence || "Non renseigné"
+                         else
+                           "Non renseigné"
+                         end
 
-    date_dissolution = @organisme.etat == "Inactif" ? format_boolean(format_date(@organisme.date_dissolution)) : "N/A"
-    effet_dissolution = @organisme.etat == "Inactif" ? format_boolean(@organisme.effet_dissolution) : "N/A"
-          organisms_rattachement = if @organisme.etat != "Inactif" || @organisme.effet_dissolution == "Suppression"
-            "N/A"
-          elsif ["Rattachement", "Création"].include?(@organisme.effet_dissolution)
-             @organisme.organisme_rattachements.map { |orga| orga.organisme_destination.nom }.presence || "Non renseigné"
-          else
-            "Non renseigné"
-          end
+# Opérateur
+operateur = @organisme.operateur
+nom_categorie = operateur && operateur.presence_categorie ? format_boolean(operateur.nom_categorie) : "N/A"
+operateur_programmes = operateur ? operateur.operateur_programmes.map { |el| el.programme.numero }.presence || "Aucun" : "N/A"
+lignes_operateur = annees_operateur.map { |annee| ["Opérateur #{annee}", operateur ? format_boolean(operateur.operateur_en?(annee)) : 'Non'] } +
+                   annees_budget_vert.map do |annee|
+                     valeur = operateur&.operateur_en?(annee) ? format_boolean(operateur.budget_vert_en?(annee)) : 'N/A'
+                     ["Soumis au budget vert #{annee}", valeur]
+                   end
 
-          ministere = @organisme.ministere ? format_boolean(@organisme.ministere.nom) : "Aucun"
-          array_ministeres = @organisme.organisme_ministeres.map { |orga| orga.ministere.nom }.presence || "Aucun"
+# Contrôle
+array_controle = @organisme.presence_controle ? [format_boolean(@organisme.nature_controle), format_boolean(@organisme.texte_soumission_controle), format_boolean(@organisme.autorite_controle), format_boolean(@organisme.texte_reglementaire_controle), format_boolean(@organisme.arrete_controle), format_boolean(@organisme.document_controle_present)] : Array.new(6, 'N/A')
+last_document_controle_date = @organisme.control_documents.last&.signature_date if !@organisme.control_documents.nil?
+document_controle_date = @organisme.document_controle_present ? format_boolean(format_date(last_document_controle_date)) : "N/A"
 
-          operateur = @organisme.operateur
-          nom_categorie = operateur && operateur.presence_categorie ? format_boolean(operateur.nom_categorie) : "N/A"
-          array_operateur = operateur ? [format_boolean(operateur.operateur_nf), format_boolean(operateur.operateur_n), format_boolean(operateur.operateur_n1), format_boolean(operateur.operateur_n2), format_boolean(operateur.presence_categorie), nom_categorie, format_boolean(operateur.mission.nom), format_boolean(operateur.programme.numero)] : ["Non","Non","Non","Non","Non","N/A","N/A","N/A"]
-          operateur_programmes = operateur ? operateur.operateur_programmes.map { |el| el.programme.numero }.presence || "Aucun" : "N/A"
+# Tutelles et gouvernance
+ministere = @organisme.ministere ? format_boolean(@organisme.ministere.nom) : "Aucun"
+array_ministeres = @organisme.organisme_ministeres.map { |orga| orga.ministere.nom }.presence || "Aucun"
+delegation_approbation = @organisme.tutelle_financiere ? format_boolean(@organisme.delegation_approbation) : "N/A"
+admin_db_fonction = @organisme.admin_db_present ? format_boolean(@organisme.admin_db_fonction) : "N/A"
 
-          array_controle = @organisme.presence_controle ? [format_boolean(@organisme.nature_controle), format_boolean(@organisme.texte_soumission_controle), format_boolean(@organisme.autorite_controle), format_boolean(@organisme.texte_reglementaire_controle),format_boolean(@organisme.arrete_controle), format_boolean(@organisme.document_controle_present)] : ["N/A","N/A",'N/A','N/A','N/A','N/A']
-          last_document_controle_date = @organisme.control_documents.last&.signature_date if !@organisme.control_documents.nil?
-          document_controle_date = @organisme.document_controle_present ? format_boolean(format_date(last_document_controle_date)) : "N/A"
-          admin_db_fonction = @organisme.admin_db_present ? format_boolean(@organisme.admin_db_fonction) : "N/A"
-          delegation_approbation = @organisme.tutelle_financiere ? format_boolean(@organisme.delegation_approbation) : "N/A"
+sections = [
+  ["Informations générales", [
+    ["Nom", @organisme.nom],
+    ["Acronyme", format_boolean(@organisme.acronyme)],
+    ["État", @organisme.etat],
+    ["Date création", format_boolean(format_date(@organisme.date_creation))],
+    ["Siren", format_boolean(@organisme.siren).to_s],
+    ["Famille", format_boolean(@organisme.famille)],
+    ["Nature juridique", format_boolean(@organisme.nature)],
+    ["Date prévisionnelle dissolution", format_boolean(format_date(@organisme.date_previsionnelle_dissolution))],
+    ["Date dissolution", date_dissolution],
+    ["Effet dissolution", effet_dissolution],
+    ["Organismes rattachement", organisms_rattachement],
+    ["Bureau rattachement", format_boolean(@organisme.bureau&.nom)],
+    ["Textes institutifs", format_boolean(@organisme.texte_institutif)],
+    ["Commentaire", format_boolean(@organisme.commentaire)]
+  ]],
+  ["Opérateur", lignes_operateur + [
+    ["Appartenance catégorie opérateurs", operateur ? format_boolean(operateur.presence_categorie) : 'Non'],
+    ["Nom catégorie", nom_categorie],
+    ["Mission", operateur ? format_boolean(operateur.mission.nom) : 'N/A'],
+    ["Programme chef file", operateur ? format_boolean(operateur.programme.numero) : 'N/A'],
+    ["Autres Programmes financeurs", operateur_programmes]
+  ]],
+  ["Régime budgétaire et comptable", [
+    ["GBCP Titre I", format_boolean(@organisme.gbcp_1)],
+    ["Agent comptable", format_boolean(@organisme.agent_comptable_present)],
+    ["Champ application GBCP", format_boolean(@organisme.degre_gbcp)],
+    ["GBCP Titre III", format_boolean(@organisme.gbcp_3)],
+    ["Comptabilité budgétaire", format_boolean(@organisme.comptabilite_budgetaire)]
+  ]],
+  ["Contrôle", [
+    ["Présence contrôle", format_boolean(@organisme.presence_controle)],
+    ["Contrôleur Référent OPERA", @organisme.controleur.nom],
+    ["Nature contrôle", array_controle[0]],
+    ["Référence texte soumission contrôle", array_controle[1]],
+    ["Autorité contrôle", array_controle[2]],
+    ["Texte réglementaire désignation autorité contrôle", array_controle[3]],
+    ["Référence arrêté contrôle", array_controle[4]],
+    ["Document contrôle", array_controle[5]],
+    ["Date signature document", document_controle_date],
+    ["Référence arrêté nomination commissaire gouvernement", format_boolean(@organisme.arrete_nomination)]
+  ]],
+  ["Tutelles financière et technique", [
+    ["Tutelle financière MCP", format_boolean(@organisme.tutelle_financiere)],
+    ["Délégation approbation BI/BR/CF", delegation_approbation],
+    ["Autorité chargée approbation BI/BR/CF", format_boolean(@organisme.autorite_approbation)],
+    ["Ministère tutelle", ministere],
+    ["Ministères co-tutelle", array_ministeres]
+  ]],
+  ["Gouvernance DB", [
+    ["Admin DB", format_boolean(@organisme.admin_db_present)],
+    ["Fonction Admin", admin_db_fonction],
+    ["Présence DB préCA", format_boolean(@organisme.admin_preca)],
+    ["Présence Controleur préCA", format_boolean(@organisme.controleur_preca)],
+    ["Présence Controleur CA", format_boolean(@organisme.controleur_ca)],
+    ["Comité Audit Risques", format_boolean(@organisme.comite_audit)]
+  ]],
+  ["Catégories", [
+    ["APU", format_boolean(@organisme.apu)],
+    ["Arrêté Interdiction emprunt ODAC", format_boolean(@organisme.arrete_interdiction_odac)],
+    ["CIASSP #{Date.today.year}", format_boolean(@organisme.ciassp_n)],
+    ["CIASSP #{Date.today.year - 1}", format_boolean(@organisme.ciassp_n1)],
+    ["ODAL #{date_n2}", format_boolean(@organisme.odal_n)],
+    ["ODAL #{date_n3}", format_boolean(@organisme.odal_n1)],
+    ["ODAC #{date_n2}", format_boolean(@organisme.odac_n)],
+    ["ODAC #{date_n3}", format_boolean(@organisme.odac_n1)],
+    ["Taux cadrage #{Date.today.year}", format_boolean(@organisme.taux_cadrage_n)],
+    ["Taux cadrage #{Date.today.year - 1}", format_boolean(@organisme.taux_cadrage_n1)]
+  ]]
+]
 
-          sheet.add_row [@organisme.nom, format_boolean(@organisme.acronyme), @organisme.etat, format_boolean(format_date(@organisme.date_creation)), " "+format_boolean(@organisme.siren), format_boolean(@organisme.famille), format_boolean(@organisme.nature), format_boolean(format_date(@organisme.date_previsionnelle_dissolution)), date_dissolution, effet_dissolution, organisms_rattachement, format_boolean(@organisme.bureau&.nom), format_boolean(@organisme.texte_institutif), format_boolean(@organisme.commentaire),array_operateur[0], array_operateur[1], array_operateur[2], array_operateur[3], array_operateur[4], array_operateur[5], array_operateur[6], array_operateur[7], operateur_programmes,format_boolean(@organisme.gbcp_1), format_boolean(@organisme.agent_comptable_present), format_boolean(@organisme.degre_gbcp), format_boolean(@organisme.gbcp_3), format_boolean(@organisme.comptabilite_budgetaire), format_boolean(@organisme.presence_controle), @organisme.controleur.nom, array_controle[0], array_controle[1], array_controle[2], array_controle[3],array_controle[4], array_controle[5], document_controle_date, format_boolean(@organisme.arrete_nomination),format_boolean(@organisme.tutelle_financiere), delegation_approbation, format_boolean(@organisme.autorite_approbation), ministere, array_ministeres,format_boolean(@organisme.admin_db_present), admin_db_fonction, format_boolean(@organisme.admin_preca),format_boolean(@organisme.controleur_preca), format_boolean(@organisme.controleur_ca), format_boolean(@organisme.comite_audit),format_boolean(@organisme.apu),format_boolean(@organisme.arrete_interdiction_odac), format_boolean(@organisme.ciassp_n),format_boolean(@organisme.ciassp_n1), format_boolean(@organisme.odal_n), format_boolean(@organisme.odal_n1), format_boolean(@organisme.odac_n), format_boolean(@organisme.odac_n1), format_boolean(@organisme.taux_cadrage_n), format_boolean(@organisme.taux_cadrage_n1)], style: calibri
-
-          sheet.column_widths(*sheet_col)
-
-          sheet.add_style ["A1:N2", "X1:AB2", "AM1:AQ2", "AX1:BG2"], bg_color: "E5E5E5"
-          sheet.add_style ["O1:W2","AC1:AL2", "AR1:AW2"], bg_color: "E8EDFF"
+# Fiche en vertical : colonne A = intitulés, colonne B = informations, une ligne de titre par rubrique
+wb.add_worksheet(name: "Fiche identité") do |sheet|
+  sections.each_with_index do |(titre, lignes), index|
+    sheet.add_row [] unless index.zero?
+    sheet.add_row [titre, nil], style: section_style
+    sheet.merge_cells "A#{sheet.rows.size}:B#{sheet.rows.size}"
+    lignes.each do |libelle, valeur|
+      # Le Siren est forcé en texte pour qu'Excel ne le convertisse pas en nombre
+      types = libelle == "Siren" ? [:string, :string] : nil
+      sheet.add_row [libelle, liste.call(valeur)], style: [libelle_style, valeur_style], types: types
+    end
+  end
+  sheet.column_widths 45, 80
 end

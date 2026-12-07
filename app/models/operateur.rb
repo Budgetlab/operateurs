@@ -6,63 +6,71 @@ class Operateur < ApplicationRecord
   belongs_to :mission
   belongs_to :programme
   has_many :operateur_programmes, dependent: :destroy
+  has_many :operateur_annees, -> { order(annee: :desc) }, dependent: :destroy, autosave: true, inverse_of: :operateur
 
-  def self.import(file)
-    data = Roo::Spreadsheet.open(file.path)
-    headers = data.row(1) # get header row
-    data.each_with_index do |row, idx|
-      next if idx == 0 # skip header
+  # Date à partir de laquelle l'année N+1 est affichée sur la fiche organisme.
+  def self.bascule_n_plus_1?(date = Date.today)
+    date >= Date.new(date.year, 9, 30)
+  end
 
-      row_data = Hash[[headers, row].transpose]
-      siren = row_data['siren'].to_s
-      next if siren.blank?
+  # Années modifiables dans le formulaire : N+1, N, N-1, N-2.
+  def self.annees_saisissables(date = Date.today)
+    [date.year + 1, date.year, date.year - 1, date.year - 2]
+  end
 
-      organisme = Organisme.find_by(siren: siren)
-      if organisme && [row_data['operateur_n'], row_data['operateur_n1'], row_data['operateur_n2']].any?('OUI')
-        operateur = Operateur.where(organisme_id: organisme.id).first || Operateur.new(organisme_id: organisme.id)
-        column_names_bis = %w[operateur_n operateur_n1 operateur_n2 presence_categorie nom_categorie]
-        column_names_bis.each do |column_name|
-          row_data[column_name] = convert_to_boolean(row_data[column_name])
-        end
-        operateur.attributes = row_data.slice(*column_names_bis)
+  # Années affichées sur la fiche : N+1 seulement à partir du 30/09.
+  def self.annees_affichees(date = Date.today)
+    bascule_n_plus_1?(date) ? annees_saisissables(date) : annees_saisissables(date).drop(1)
+  end
 
-        if row_data['programme']
-          programme = Programme.find_by(numero: row_data['programme'].to_i)
-          operateur.programme_id = programme&.id
-          operateur.mission_id = Mission.find_by(programme_id: programme&.id)&.id if programme
-        end
+  def annee(valeur)
+    operateur_annees.detect { |ligne| ligne.annee == valeur.to_i && !ligne.marked_for_destruction? }
+  end
 
-        if operateur.save
-          operateur.operateur_programmes.destroy_all
-          selected_programmes = (row_data['programmes_annexes'].to_s || '').split('-').map(&:to_i)
-          selected_programmes.each do |programme_numero|
-            p_id = Programme.find_by(numero: programme_numero)&.id
-            operateur.operateur_programmes.create(programme_id: p_id) if p_id
-          end
-        end
-      elsif organisme
-        organisme.operateur&.destroy
+  def operateur_en?(valeur)
+    annee(valeur).present?
+  end
+
+  def budget_vert_en?(valeur)
+    annee(valeur)&.budget_vert || false
+  end
+
+  def annees?
+    operateur_annees.any? { |ligne| !ligne.marked_for_destruction? }
+  end
+
+  # Règle : un organisme opérateur sur aucune année n'a pas de fiche opérateur.
+  # Supprime la fiche (et ses programmes annexes) si plus aucune année n'est enregistrée en base.
+  # Renvoie true si la fiche a été supprimée.
+  def supprimer_si_sans_annee!
+    return false if destroyed? || OperateurAnnee.exists?(operateur_id: id)
+
+    destroy!
+    true
+  end
+
+  # annees_params : { "2027" => { "operateur" => "true", "budget_vert" => "false" }, ... }
+  # Seules les années listées dans annees_modifiables sont touchées, l'historique est conservé.
+  # Rien n'est enregistré : les changements partent au prochain save.
+  def appliquer_annees(annees_params, annees_modifiables = self.class.annees_saisissables)
+    annees_params = (annees_params || {}).to_h.stringify_keys
+    annees_modifiables.each do |valeur|
+      saisie = (annees_params[valeur.to_s] || {}).to_h.stringify_keys
+      ligne = annee(valeur)
+      if ActiveModel::Type::Boolean.new.cast(saisie['operateur'])
+        ligne ||= operateur_annees.build(annee: valeur)
+        # Sans valeur « budget_vert » (ex. fichier sans colonne budget vert), la valeur existante est conservée
+        ligne.budget_vert = ActiveModel::Type::Boolean.new.cast(saisie['budget_vert']) || false if saisie.key?('budget_vert')
+      elsif ligne
+        ligne.mark_for_destruction
       end
     end
   end
 
-  def self.convert_to_boolean(value)
-    case value.to_s.downcase
-    when 'oui'
-      true
-    when 'non'
-      false
-    when ''
-      nil
-    else
-      value
-    end
-  end
-
   def self.ransackable_attributes(auth_object = nil)
-    ["created_at", "id", "id_value", "mission_id", "nom_categorie", "operateur_n", "operateur_n1", "operateur_n2", "operateur_nf", "organisme_id", "presence_categorie", "programme_id", "updated_at"]
+    ["created_at", "id", "id_value", "mission_id", "nom_categorie", "organisme_id", "presence_categorie", "programme_id", "updated_at"]
   end
   def self.ransackable_associations(auth_object = nil)
-    ["mission", "operateur_programmes", "organisme", "programme"]
+    ["mission", "operateur_annees", "operateur_programmes", "organisme", "programme"]
   end
 end

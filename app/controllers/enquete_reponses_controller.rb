@@ -30,12 +30,12 @@ class EnqueteReponsesController < ApplicationController
     famille_noms = params.dig(:q, :organisme_famille_in).presence
 
     # Coche « Isoler les résultats des opérateurs » : ajoute des séries restreintes
-    # aux organismes opérateurs (année N en cours : operateur_n = true).
+    # aux organismes opérateurs (année N en cours : une ligne operateur_annees pour l'année).
     isoler_operateurs = params[:isoler_operateurs].present?
     if isoler_operateurs
       operateurs_reponses = @enquete.enquete_reponses
-                                    .joins(organisme: [:controleur, :operateur])
-                                    .where(operateurs: { operateur_n: true })
+                                    .joins(organisme: [:controleur, { operateur: :operateur_annees }])
+                                    .where(operateur_annees: { annee: Date.today.year })
     end
 
     # construire les résultats

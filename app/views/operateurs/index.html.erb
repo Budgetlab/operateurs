@@ -1,30 +1,119 @@
 <main role="main" class="containtAll">
   <div class="fr-container ">
     <div class="fr-col-lg-12">
-      <h1 class="fr-my-7w">Mettre à jour les opérateurs [<%= @operateurs.length %>]</h1>
-      <div>
-        <%= form_tag import_operateurs_path, multipart: true do %>
-          <div class="fr-upload-group">
-            <label class="fr-label" for="file-upload">Ajouter des fichiers
-              <span class="fr-hint-text">Taille maximale : 50 Mo. Formats supportés : xlsx. </span>
-            </label>
-            <%= file_field_tag  :file, accept: '.xlsx', class: "fr-upload", id: "file-upload" %>
+      <h1 class="fr-mt-7w fr-mb-4w">Opérateurs par année</h1>
+      <% { notice: 'fr-alert--success', alert: 'fr-alert--error' }.each do |type, classe| %>
+        <% if flash[type].present? %>
+          <div class="fr-alert <%= classe %> fr-alert--sm fr-mb-4w">
+            <% flash[type].split("\n").each do |ligne| %><p><%= ligne %></p><% end %>
           </div>
-          <div class="fr-my-4w"><%= submit_tag "Transmettre", class:"fr-btn" %></div>
         <% end %>
-      </div>
-      <h1 class="fr-my-7w">Mettre à jour les organismes [<%= Organisme.all.count %>]</h1>
-      <div>
-        <%= form_tag import_organismes_path, multipart: true do %>
-          <div class="fr-upload-group">
-            <label class="fr-label" for="file-upload">Ajouter des fichiers
-              <span class="fr-hint-text">Taille maximale : 50 Mo. Formats supportés : xlsx. </span>
-            </label>
-            <%= file_field_tag  :file, accept: '.xlsx', class: "fr-upload", id: "file-upload" %>
+      <% end %>
+      <% if @operateurs_par_annee.empty? %>
+        <p>Aucun opérateur enregistré.</p>
+      <% else %>
+        <div class="fr-tabs fr-mb-4w">
+          <ul class="fr-tabs__list" role="tablist" aria-label="Opérateurs par année">
+            <% @operateurs_par_annee.each do |annee, (pagy_annee, _lignes)| %>
+              <li role="presentation">
+                <button id="tab-operateurs-<%= annee %>" class="fr-tabs__tab" tabindex="<%= annee == @annee_selectionnee ? 0 : -1 %>" role="tab"
+                        aria-selected="<%= annee == @annee_selectionnee %>" aria-controls="tab-operateurs-<%= annee %>-panel">
+                  <%= annee %> (<%= pagy_annee.count %>)
+                </button>
+              </li>
+            <% end %>
+          </ul>
+          <% @operateurs_par_annee.each do |annee, (pagy_annee, lignes)| %>
+            <% budget_vert = OperateurAnnee.budget_vert_applicable?(annee) %>
+            <div id="tab-operateurs-<%= annee %>-panel" class="fr-tabs__panel<%= ' fr-tabs__panel--selected' if annee == @annee_selectionnee %>"
+                 role="tabpanel" aria-labelledby="tab-operateurs-<%= annee %>" tabindex="0">
+              <% if budget_vert %>
+                <p class="fr-text--sm">Soumis au budget vert : <b><%= @nb_budget_vert.fetch(annee, 0) %></b> sur <%= pagy_annee.count %></p>
+              <% end %>
+              <div class="fr-table fr-table--no-caption">
+                <div class="fr-table__wrapper">
+                  <div class="fr-table__container">
+                    <div class="fr-table__content">
+                      <table>
+                        <caption>Opérateurs <%= annee %></caption>
+                        <thead>
+                        <tr>
+                          <th scope="col">Organisme</th>
+                          <th scope="col">Siren</th>
+                          <th scope="col">Mission</th>
+                          <th scope="col">Programme chef de file</th>
+                          <% if budget_vert %>
+                            <th scope="col">Soumis au budget vert</th>
+                          <% end %>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <% lignes.each do |ligne| %>
+                          <% operateur = ligne.operateur %>
+                          <tr>
+                            <td class="fr-cell--multiline"><%= link_to operateur.organisme.nom, organisme_path(operateur.organisme), class: 'fr-link' %></td>
+                            <td><%= operateur.organisme.siren %></td>
+                            <td class="fr-cell--multiline"><%= operateur.mission&.nom %></td>
+                            <td class="fr-cell--multiline"><%= operateur.programme && "#{operateur.programme.numero} - #{operateur.programme.nom}" %></td>
+                            <% if budget_vert %>
+                              <td><%= ligne.budget_vert ? 'Oui' : 'Non' %></td>
+                            <% end %>
+                          </tr>
+                        <% end %>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="fr-my-2w">
+                <%== pagy_nav_custom(pagy_annee) %>
+              </div>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+
+      <% if @duplication_possible %>
+        <% annee_n = Date.today.year %>
+        <div class="fr-callout fr-mb-4w">
+          <p class="fr-callout__text">Aucun opérateur n'est encore enregistré pour <%= annee_n + 1 %>.</p>
+          <%= button_to "Dupliquer les opérateurs #{annee_n} en #{annee_n + 1}", dupliquer_operateurs_path,
+                        class: 'fr-btn fr-btn--icon-left fr-icon-file-copy-line fr-mt-2w',
+                        form: { data: { turbo_confirm: "Créer #{annee_n + 1} pour les #{@operateurs_par_annee[annee_n].first.count} opérateurs #{annee_n} ? Le budget vert #{annee_n + 1} sera à Non." } } %>
+        </div>
+      <% end %>
+
+      <h2 class="fr-mt-7w fr-mb-2w">Mettre à jour le budget vert</h2>
+      <p class="fr-text--sm">
+        Fichier xlsx avec une colonne <b>Siren</b> sur la première ligne (colonne <b>Année</b> facultative).
+        Les organismes du fichier passent à « Soumis au budget vert : Oui » pour l'année (et deviennent opérateurs cette année-là s'ils ne l'étaient pas).
+        Les organismes absents du fichier ne sont pas modifiés.
+      </p>
+      <%= form_with url: import_budget_vert_path, multipart: true do |f| %>
+        <div class="fr-grid-row fr-grid-row--gutters fr-grid-row--bottom">
+          <div class="fr-col-12 fr-col-md-3">
+            <div class="fr-select-group">
+              <label class="fr-label" for="annee_budget_vert">Année</label>
+              <% annees_budget_vert = Operateur.annees_saisissables.select { |annee| OperateurAnnee.budget_vert_applicable?(annee) } %>
+              <%= f.select :annee, annees_budget_vert, { selected: annees_budget_vert.include?(@annee_selectionnee) ? @annee_selectionnee : annees_budget_vert.first }, class: 'fr-select', id: 'annee_budget_vert' %>
+            </div>
           </div>
-          <div class="fr-my-4w"><%= submit_tag "Transmettre", class:"fr-btn" %></div>
-        <% end %>
-      </div>
+          <div class="fr-col-12 fr-col-md-6">
+            <div class="fr-upload-group">
+              <label class="fr-label" for="file-budget-vert">Fichier
+                <span class="fr-hint-text">Format supporté : xlsx.</span>
+              </label>
+              <%= f.file_field :file, accept: '.xlsx', class: 'fr-upload', id: 'file-budget-vert' %>
+            </div>
+          </div>
+          <div class="fr-col-12 fr-col-md-3">
+            <%= f.submit 'Importer', class: 'fr-btn fr-btn--icon-left fr-icon-upload-line' %>
+          </div>
+        </div>
+      <% end %>
+
+      <p class="fr-mt-4w"><%= link_to "Administration des organismes (liste et import)", administration_organismes_path, class: 'fr-link fr-icon-arrow-right-line fr-link--icon-right' %></p>
     </div>
   </div>
 </main>

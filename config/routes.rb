@@ -22,6 +22,7 @@ Rails.application.routes.draw do
         get 'export_nature_controle'
         get 'export_complet'
         post 'import_complet'
+        get 'administration'
       end
     end
     post 'import_organismes' => 'organismes#import_organismes'
@@ -41,7 +42,8 @@ Rails.application.routes.draw do
     post '/open_phase' => 'chiffres#open_phase'
     get '/suivi-remplissage' => 'chiffres#suivi_remplissage'
     get '/export-chiffres' => 'chiffres#export_2b2o'
-    post '/import_operateurs' => 'operateurs#import'
+    post '/import_budget_vert' => 'operateurs#import_budget_vert'
+    post '/dupliquer_operateurs' => 'operateurs#dupliquer'
     resources :ministeres
     post '/import_ministeres' => 'ministeres#import'
     get '/missions' => 'missions#index'

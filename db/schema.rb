@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_07_28_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "unaccent"
@@ -234,6 +234,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_28_120000) do
     t.index ["user_id"], name: "index_objectifs_contrats_on_user_id"
   end
 
+  create_table "operateur_annees", force: :cascade do |t|
+    t.bigint "operateur_id", null: false
+    t.integer "annee", null: false
+    t.boolean "budget_vert", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["annee"], name: "index_operateur_annees_on_annee"
+    t.index ["operateur_id", "annee"], name: "index_operateur_annees_on_operateur_id_and_annee", unique: true
+  end
+
   create_table "operateur_programmes", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.bigint "operateur_id", null: false
@@ -247,10 +257,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_28_120000) do
     t.datetime "created_at", null: false
     t.bigint "mission_id", null: false
     t.string "nom_categorie"
-    t.boolean "operateur_n"
-    t.boolean "operateur_n1"
-    t.boolean "operateur_n2"
-    t.boolean "operateur_nf"
     t.bigint "organisme_id", null: false
     t.boolean "presence_categorie"
     t.bigint "programme_id", null: false
@@ -375,6 +381,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_28_120000) do
   add_foreign_key "modifications", "users"
   add_foreign_key "objectifs_contrats", "organismes"
   add_foreign_key "objectifs_contrats", "users"
+  add_foreign_key "operateur_annees", "operateurs"
   add_foreign_key "operateur_programmes", "operateurs"
   add_foreign_key "operateur_programmes", "programmes"
   add_foreign_key "operateurs", "missions"

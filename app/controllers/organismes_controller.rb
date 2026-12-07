@@ -6,7 +6,7 @@ require 'google/cloud/storage'
 class OrganismesController < ApplicationController
   include Authentication
   before_action :authenticate_user!
-  before_action :authenticate_admin!, only: %i[new create destroy]
+  before_action :authenticate_admin!, only: %i[new create destroy administration import_organismes]
   before_action :fetch_list_name_filter, only: :index
   before_action :set_organisme, only: %i[show edit update destroy enquete]
   before_action :redirect_unless_access, only: :show
@@ -20,30 +20,25 @@ class OrganismesController < ApplicationController
       :control_documents,
       :organisme_destinations,
       organisme_rattachements: :organisme_destination,
-      operateur: [:mission, :programme, :operateur_programmes],
+      operateur: [:mission, :programme, :operateur_programmes, :operateur_annees],
       organisme_ministeres: [:ministere]
     )
     @q_params = q_params
     q_params_send = params[:q]
-    if q_params_send
-      if q_params_send[:operateur_operateur_n_null] == 'true' && q_params[:operateur_operateur_n_in]&.include?('true')
-        value_reset_all = true
-        q_params_send.delete(:operateur_operateur_n_null)
-        q_params_send.delete(:operateur_operateur_n_in)
-      elsif q_params_send[:operateur_operateur_n_null] == 'true'
-        value_reset_operateur_n = true
-        q_params_send.delete(:operateur_operateur_n_null)
-        extended_family_organisms = extended_family_organisms.where(operateurs: { operateur_n: [nil, false] })
-      end
+    # Filtres « Opérateur année N » et « Budget vert année N » (Oui / Non) : gérés hors ransack
+    # car ils portent sur l'existence d'une ligne operateur_annees pour l'année en cours
+    annee_courante = OperateurAnnee.where(annee: Date.today.year)
+    filtres_annee = {
+      operateur_annee_courante_in: annee_courante,
+      budget_vert_annee_courante_in: annee_courante.where(budget_vert: true)
+    }.to_h do |cle, lignes|
+      valeurs = Array(q_params_send&.delete(cle)).compact_blank
+      extended_family_organisms = filtrer_par_annee(extended_family_organisms, lignes, valeurs)
+      [cle, valeurs]
     end
     @q = extended_family_organisms.ransack(q_params_send)
     @organisms_for_results = @q.result(distinct: true)
-    if value_reset_all
-      q_params_send[:operateur_operateur_n_null] = 'true'
-      q_params_send[:operateur_operateur_n_in] = ["true"]
-    elsif value_reset_operateur_n
-      q_params_send[:operateur_operateur_n_null] = 'true'
-    end
+    filtres_annee.each { |cle, valeurs| q_params_send[cle] = valeurs if valeurs.any? }
     respond_to do |format|
       format.html do
         @pagy, @organisms_page = pagy(@organisms_for_results)
@@ -72,7 +67,7 @@ class OrganismesController < ApplicationController
     @admin = @statut_user == '2B2O' || (current_user == @organisme.controleur && @organisme.etat != 'Inactif')
     @est_valide = @organisme.statut == 'valide'
     @organisme_ministeres = @organisme.organisme_ministeres.includes(:ministere)
-    @operateur = Operateur.includes(:mission, :programme, :operateur_programmes).find_by(organisme_id: @organisme.id)
+    @operateur = Operateur.includes(:mission, :programme, :operateur_programmes, :operateur_annees).find_by(organisme_id: @organisme.id)
     @operateur_programmes = @operateur.operateur_programmes.includes(:programme) if @operateur
     modifications = @organisme.modifications.includes(:user).order(updated_at: :desc)
     @modifications_valides_organisme = modifications.select { |modification| modification.statut == 'validée' }
@@ -151,7 +146,7 @@ class OrganismesController < ApplicationController
   end
 
   def export_complet
-    @organismes = Organisme.includes(:operateur, :organisme_ministeres, :organisme_rattachements).order(:nom)
+    @organismes = Organisme.includes({ operateur: :operateur_annees }, :organisme_ministeres, :organisme_rattachements).order(:nom)
     respond_to do |format|
       format.html
       format.xlsx do
@@ -180,12 +175,34 @@ class OrganismesController < ApplicationController
     end
   end
 
-  def import_organismes
-    file = params[:file]
-    Organisme.import(file) if file.present?
-    respond_to do |format|
-      format.turbo_stream { redirect_to operateurs_path }
+  # Page d'administration : liste de tous les organismes + réimport du fichier « Liste_organismes.xlsx »
+  def administration
+    organismes = Organisme.includes(:controleur, operateur: :operateur_annees).order(:nom)
+    if params[:recherche].present?
+      terme = "%#{Organisme.sanitize_sql_like(params[:recherche].strip)}%"
+      organismes = organismes.where('organismes.nom ILIKE :terme OR organismes.acronyme ILIKE :terme OR organismes.siren ILIKE :terme',
+                                    terme: terme)
     end
+    @nb_organismes = Organisme.count
+    @pagy, @organismes = pagy(organismes, limit: 50)
+  end
+
+  def import_organismes
+    if params[:file].blank?
+      return redirect_to administration_organismes_path, alert: 'Aucun fichier sélectionné.', status: :see_other
+    end
+
+    resultat = OrganismeImport.call(params[:file])
+    Rails.logger.info("[Import organismes] #{resultat.inspect}")
+    flash[:notice] = "Import terminé : #{resultat[:crees]} organisme(s) créé(s), #{resultat[:mis_a_jour]} mis à jour, " \
+                     "#{resultat[:inchanges]} inchangé(s). #{resultat[:absents]} organisme(s) de la base absent(s) du fichier (non modifiés)."
+    flash[:alert] = details_import('erreur(s), ligne(s) non importée(s)', resultat[:erreurs]) if resultat[:erreurs].any?
+    flash[:warning] = details_import('avertissement(s)', resultat[:avertissements]) if resultat[:avertissements].any?
+    redirect_to administration_organismes_path, status: :see_other
+  rescue Zip::Error, Roo::Error
+    redirect_to administration_organismes_path, alert: 'Import impossible, aucune donnée modifiée : le fichier doit être au format xlsx.', status: :see_other
+  rescue ArgumentError, ActiveRecord::ActiveRecordError => e
+    redirect_to administration_organismes_path, alert: "Import impossible, aucune donnée modifiée : #{e.message.truncate(300)}", status: :see_other
   end
 
   def enquete
@@ -277,6 +294,21 @@ class OrganismesController < ApplicationController
   def redirect_unless_editor
     is_controleur_editor = current_user == @organisme.controleur && @organisme.statut == 'valide' && @organisme.etat != 'Inactif'
     redirect_to root_path and return unless @statut_user == '2B2O' || is_controleur_editor
+  end
+
+  # Résumé limité pour tenir dans le cookie de session (le détail complet est dans le log)
+  def details_import(titre, messages)
+    lignes = messages.first(OrganismeImport::MAX_DETAILS).map { |message| message.truncate(160) }
+    lignes << "… et #{messages.size - OrganismeImport::MAX_DETAILS} autre(s), voir le log" if messages.size > OrganismeImport::MAX_DETAILS
+    (["#{messages.size} #{titre} :"] + lignes).join("\n")
+  end
+
+  # Oui : organismes ayant une ligne dans « lignes » ; Non : les autres ; Oui + Non ou rien : pas de filtre
+  def filtrer_par_annee(organismes, lignes, valeurs)
+    return organismes unless valeurs.one?
+
+    organisme_ids = Operateur.where(id: lignes.select(:operateur_id)).select(:organisme_id)
+    valeurs.include?('true') ? organismes.where(id: organisme_ids) : organismes.where.not(id: organisme_ids)
   end
 
   def fetch_extended_family_organisms
@@ -413,8 +445,8 @@ class OrganismesController < ApplicationController
 
   def q_params
     if params[:q].present?
-      params.require(:q).permit(:nom_or_acronyme_contains, :siren_contains, :operateur_operateur_n_null, :etat_in => [], :statut_not_eq => [], :famille_in => [],
-                                :nature_in => [],:operateur_operateur_n_in => [], :controleur_nom_in_insensitive => [],
+      params.require(:q).permit(:nom_or_acronyme_contains, :siren_contains, :operateur_annee_courante_in => [], :budget_vert_annee_courante_in => [], :etat_in => [], :statut_not_eq => [], :famille_in => [],
+                                :nature_in => [], :controleur_nom_in_insensitive => [],
                                 :nature_controle_in => [] ,:autorite_controle_in => [], :document_controle_present_in => [],
                                 :bureau_nom_in => [], :operateur_nom_categorie_in => [], :operateur_mission_nom_in => [],
                                 :operateur_programme_numero_in => [], :gbcp_1_in => [], :gbcp_3_in => [],

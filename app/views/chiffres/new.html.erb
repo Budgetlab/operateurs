@@ -35,6 +35,9 @@
                     <label for="operateur" class="fr-label">Opérateur*</label>
                     <%= f.select :operateur,[["- sélectionner -", ""],["Oui", true], ["Non", false]],{}, {data: {'form-target': 'fieldRequire'}, id:"operateur",class:"fr-select"}%>
                   </div>
+                  <div class="fr-alert fr-alert--info fr-alert--sm fr-mb-3w">
+                    <p>Les champs « Comptabilité budgétaire » et « Opérateur » sont pré-remplis à partir de la fiche d'identité de l'organisme (pour l'exercice choisi). Vous pouvez les modifier si besoin.</p>
+                  </div>
                   <div class="fr-select-group">
                     <label for="phase" class="fr-label">Phase*
                       <span class="fr-hint-text">Renseignez la phase actuelle du budget concerné. Vous pouvez ultérieurement mettre à jour cette phase tout en conservant les données renseignées.</span></label>

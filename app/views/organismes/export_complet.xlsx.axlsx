@@ -57,3 +57,17 @@ wb.add_worksheet(name: "Rattachements") do |sheet|
   end
   sheet.column_widths(*Array.new(or_cols.count, 20))
 end
+
+# Onglet 5 : Années opérateur (une ligne par année où l'organisme est opérateur)
+an_cols = %w[organisme_id annee budget_vert]
+wb.add_worksheet(name: "Operateur annees") do |sheet|
+  sheet.add_row an_cols, style: header
+  sheet.auto_filter = "A1:#{last_col_letter(an_cols.count)}1"
+  @organismes.each do |org|
+    next unless org.operateur
+    org.operateur.operateur_annees.each do |ligne|
+      sheet.add_row [org.id, ligne.annee, ligne.budget_vert], style: normal
+    end
+  end
+  sheet.column_widths(*Array.new(an_cols.count, 20))
+end

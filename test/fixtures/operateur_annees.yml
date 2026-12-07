@@ -1,0 +1,9 @@
+one_2026:
+  operateur: one
+  annee: 2026
+  budget_vert: true
+
+one_2025:
+  operateur: one
+  annee: 2025
+  budget_vert: false

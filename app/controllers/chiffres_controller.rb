@@ -68,18 +68,7 @@ class ChiffresController < ApplicationController
   def select_exercice
     date = params[:exercice]
     operateur = Organisme.where(id: params[:organisme])&.first&.operateur if params[:organisme]
-    operateur = case date.to_i
-                when Date.today.year + 1
-                  operateur&.operateur_nf
-                when Date.today.year
-                  operateur&.operateur_n
-                when Date.today.year - 1
-                  operateur&.operateur_n1
-                when Date.today.year - 2
-                  operateur&.operateur_n2
-                else
-                  false
-                end
+    operateur = operateur&.operateur_en?(date.to_i)
     response = { operateur: operateur || false }
     render json: response
   end
